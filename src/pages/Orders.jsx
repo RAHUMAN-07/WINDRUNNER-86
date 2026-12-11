@@ -22,7 +22,7 @@ export default function Orders() {
     const response = await fetch(`/api/orders/${orderId}/cancel`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json', 'x-csrf-token': csrfToken }, body: JSON.stringify({ reason: 'Customer requested cancellation' }) });
     if (!response.ok) return setActionMessage((await response.json()).error || 'Unable to cancel order');
     setActionMessage('Order cancelled.');
-    setOrders(current => current.map(entry => entry.order.id === orderId ? { ...entry, order: { ...entry.order, status: 'cancelled' } } : entry));
+    setOrders(current => current.map(entry => entry.id === orderId ? { ...entry, status: 'cancelled' } : entry));
   };
 
   // Guest: we can't list orders by user (no auth yet), so we store order IDs in sessionStorage
@@ -86,7 +86,9 @@ export default function Orders() {
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            {orders.map(({ order, items }) => (
+            {orders.map(order => {
+              const items = order.items || [];
+              return (
               <div key={order.id} style={{
                 backgroundColor: '#1b1917',
                 border: '1px solid rgba(241,237,230,0.1)',
@@ -154,7 +156,8 @@ export default function Orders() {
                   {(order.status === 'pending' || order.status === 'processing') && <button type="button" onClick={() => cancelOrder(order.id)} style={cancelButtonStyle}>CANCEL ORDER</button>}
                   {order.tracking_number && <div style={trackingStyle}>TRACKING: {order.tracking_number}</div>}
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

@@ -25,17 +25,20 @@ function Field({ label, hint, ...props }) {
   );
 }
 
-function PasswordField({ label, hint, value, onChange, ...props }) {
+function PasswordField({ label, hint, value, onChange, name, ...props }) {
   const [show, setShow] = useState(false);
+  const inputId = `field-${name}`;
   return (
-    <label style={{ display: 'grid', gap: '0.4rem', fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(241,237,230,0.65)' }}>
+    <div style={{ display: 'grid', gap: '0.4rem', fontFamily: 'var(--font-mono)', fontSize: '0.68rem', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'rgba(241,237,230,0.65)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <span>{label}</span>
+        <label htmlFor={inputId}>{label}</label>
         {hint && <span style={{ color: '#F5C15B', textTransform: 'none', fontSize: '0.65rem' }}>{hint}</span>}
       </div>
       <div style={{ position: 'relative', width: '100%' }}>
         <input
           {...props}
+          id={inputId}
+          name={name}
           type={show ? 'text' : 'password'}
           value={value}
           onChange={onChange}
@@ -62,38 +65,56 @@ function PasswordField({ label, hint, value, onChange, ...props }) {
           {show ? 'HIDE' : 'SHOW'}
         </button>
       </div>
-    </label>
+    </div>
   );
 }
 
 export default function Auth() {
   const { register, login, requestPasswordReset, resetPassword } = useAuth();
-  const resetToken = new URLSearchParams(window.location.search).get('token');
+  const [resetToken, setResetToken] = useState(() => new URLSearchParams(window.location.search).get('token'));
   const [mode, setMode] = useState(window.location.pathname === '/reset-password' ? 'reset' : 'login');
   const [form, setForm] = useState({ name: '', email: '', password: '', confirmPassword: '', phone: '', address: '' });
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (window.location.pathname !== '/verify-email') return;
     fetch(`/api/auth/verify-email?token=${encodeURIComponent(resetToken || '')}`)
-      .then(response => response.json())
-      .then(data => { setMode('login'); setError(data.error || 'Email verified. You can sign in now.'); })
+      .then(async response => {
+        const data = await response.json();
+        setMode('login');
+        setResetToken(null);
+        window.history.replaceState({}, '', '/');
+        if (response.ok) {
+          setNotice('Email verified. You can sign in now.');
+        } else {
+          setError(data.error || 'Unable to verify this email.');
+        }
+      })
       .catch(() => setError('Unable to verify this email.'));
-  }, [resetToken]);
+  }, []);
+
+  const switchMode = nextMode => {
+    setMode(nextMode);
+    setError('');
+    setNotice('');
+  };
 
   const update = event => setForm(current => ({ ...current, [event.target.name]: event.target.value }));
 
   const submit = async event => {
     event.preventDefault();
     setError('');
+    setNotice('');
 
-    if (mode === 'register' && form.password !== form.confirmPassword) {
+    const needsNewPassword = mode === 'register' || (mode === 'reset' && Boolean(resetToken));
+    if (needsNewPassword && form.password !== form.confirmPassword) {
       setError('Passwords do not match.');
       return;
     }
 
-    if (mode === 'register' && form.password.length < 8) {
+    if (needsNewPassword && form.password.length < 8) {
       setError('Password must be at least 8 characters long.');
       return;
     }
@@ -105,9 +126,14 @@ export default function Auth() {
       } else if (mode === 'reset') {
         if (!resetToken) {
           await requestPasswordReset(form.email);
-          setError('If that email is registered, a password reset link has been dispatched.');
+          setNotice('If that email is registered, a password reset link has been dispatched.');
         } else {
           await resetPassword(resetToken, form.password);
+          setResetToken(null);
+          setMode('login');
+          setForm(current => ({ ...current, password: '', confirmPassword: '' }));
+          window.history.replaceState({}, '', '/');
+          setNotice('Password reset successfully. You can sign in now.');
         }
       } else {
         await login(form.email, form.password);
@@ -143,7 +169,7 @@ export default function Auth() {
           <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1.8rem', borderBottom: '1px solid rgba(241,237,230,0.12)', paddingBottom: '0.8rem' }}>
             <button
               type="button"
-              onClick={() => { setMode('login'); setError(''); }}
+              onClick={() => switchMode('login')}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -161,7 +187,7 @@ export default function Auth() {
             </button>
             <button
               type="button"
-              onClick={() => { setMode('register'); setError(''); }}
+              onClick={() => switchMode('register')}
               style={{
                 background: 'transparent',
                 border: 'none',
@@ -200,22 +226,24 @@ export default function Auth() {
               </>
             )}
 
-            <Field label="Email" name="email" type="email" value={form.email} onChange={update} required autoComplete="email" />
+            {(mode !== 'reset' || !resetToken) && (
+              <Field label="Email" name="email" type="email" value={form.email} onChange={update} required autoComplete="email" />
+            )}
 
             {(mode !== 'reset' || resetToken) && (
               <PasswordField
                 label="Password"
-                hint={mode === 'register' ? 'Min 8 chars' : undefined}
+                hint={mode === 'register' || (mode === 'reset' && resetToken) ? 'Min 8 chars' : undefined}
                 name="password"
                 value={form.password}
                 onChange={update}
                 required
-                minLength={mode === 'register' ? 8 : 1}
-                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                minLength={mode === 'register' || (mode === 'reset' && resetToken) ? 8 : 1}
+                autoComplete={mode === 'register' || (mode === 'reset' && resetToken) ? 'new-password' : 'current-password'}
               />
             )}
 
-            {mode === 'register' && (
+            {(mode === 'register' || (mode === 'reset' && resetToken)) && (
               <PasswordField
                 label="Confirm password"
                 name="confirmPassword"
@@ -227,13 +255,19 @@ export default function Auth() {
               />
             )}
 
+            {notice && (
+              <div role="status" style={{ border: '1px solid #2D8A4E', background: 'rgba(45,138,78,0.14)', color: '#75D39A', padding: '0.85rem', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', lineHeight: 1.5 }}>
+                {notice}
+              </div>
+            )}
+
             {error && (
               <div role="alert" style={{ border: '1px solid #D5222B', background: 'rgba(213,34,43,0.12)', color: '#FF8D8D', padding: '0.85rem', fontFamily: 'var(--font-mono)', fontSize: '0.74rem', lineHeight: 1.5 }}>
                 <div>{error}</div>
                 {isEmailAlreadyRegistered && (
                   <button
                     type="button"
-                    onClick={() => { setMode('login'); setError(''); }}
+                    onClick={() => switchMode('login')}
                     style={{
                       marginTop: '0.6rem',
                       display: 'inline-flex',
@@ -278,7 +312,7 @@ export default function Auth() {
           <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', marginTop: '1.4rem' }}>
             <button
               type="button"
-              onClick={() => { setMode(mode === 'register' ? 'login' : 'register'); setError(''); }}
+              onClick={() => switchMode(mode === 'register' ? 'login' : 'register')}
               style={textButtonStyle}
             >
               {mode === 'register' ? 'Already registered? Sign in' : 'New here? Register first'}
@@ -286,7 +320,7 @@ export default function Auth() {
             {mode === 'login' && (
               <button
                 type="button"
-                onClick={() => { setMode('reset'); setError(''); }}
+                onClick={() => switchMode('reset')}
                 style={textButtonStyle}
               >
                 Forgot password?
@@ -295,7 +329,7 @@ export default function Auth() {
             {mode === 'reset' && (
               <button
                 type="button"
-                onClick={() => { setMode('login'); setError(''); }}
+                onClick={() => switchMode('login')}
                 style={textButtonStyle}
               >
                 Back to Sign in

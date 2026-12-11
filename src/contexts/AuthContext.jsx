@@ -66,8 +66,9 @@ export function AuthProvider({ children }) {
         body: JSON.stringify(form),
       });
       const data = await readResponse(response);
-      setUser(await loadUser() || data.user);
+      const loadedUser = await loadUser();
       await refreshCsrf();
+      setUser(loadedUser || data.user);
     } catch (err) {
       if (err.name === 'TypeError' && err.message?.toLowerCase().includes('fetch')) {
         throw new Error('Cannot connect to server. Please verify backend is running on port 4000.');
@@ -85,8 +86,9 @@ export function AuthProvider({ children }) {
         body: JSON.stringify({ email, password }),
       });
       const data = await readResponse(response);
-      setUser(await loadUser() || data.user);
+      const loadedUser = await loadUser();
       await refreshCsrf();
+      setUser(loadedUser || data.user);
     } catch (err) {
       if (err.name === 'TypeError' && err.message?.toLowerCase().includes('fetch')) {
         throw new Error('Cannot connect to server. Please verify backend is running on port 4000.');
@@ -113,9 +115,12 @@ export function AuthProvider({ children }) {
   };
 
   const logout = async () => {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': csrfToken } });
-    setUser(null);
-    setCsrfToken('');
+    try {
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'include', headers: { 'x-csrf-token': csrfToken } });
+    } finally {
+      setUser(null);
+      setCsrfToken('');
+    }
   };
 
   const requestPasswordReset = async email => {

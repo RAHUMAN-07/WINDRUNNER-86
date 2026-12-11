@@ -9,11 +9,20 @@ export default function OrderConfirmation() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetch(`/api/orders/${id}`, { headers: { 'x-session-id': sessionStorage.getItem('wr86_session') || '' } })
-      .then(r => r.json())
+    fetch(`/api/orders/${id}`, {
+      credentials: 'include',
+      headers: { 'x-session-id': sessionStorage.getItem('wr86_session') || '' },
+    })
+      .then(async r => {
+        if (!r.ok) throw new Error('Order not found');
+        return r.json();
+      })
       .then(d => { setData(d); setLoading(false); })
-      .catch(() => setLoading(false));
+      .catch(() => { setData(null); setLoading(false); });
   }, [id]);
+
+  const order = data?.order || data;
+  const items = data?.items || [];
 
   return (
     <div style={{ backgroundColor: '#141312', minHeight: '100vh', color: '#F1EDE6', paddingTop: '64px' }}>
@@ -60,19 +69,19 @@ export default function OrderConfirmation() {
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem', paddingBottom: '1rem', borderBottom: '1px dashed rgba(241,237,230,0.12)' }}>
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>ORDER ID</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6' }}>{data.order?.id?.slice(0, 16).toUpperCase()}…</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6' }}>{order?.id?.slice(0, 16).toUpperCase()}…</div>
               </div>
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>STATUS</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6', textTransform: 'uppercase' }}>{data.order?.status}</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6', textTransform: 'uppercase' }}>{order?.status}</div>
               </div>
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>PAYMENT</div>
-                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6', textTransform: 'uppercase' }}>{data.order?.payment_method}</div>
+                <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.85rem', color: '#F1EDE6', textTransform: 'uppercase' }}>{order?.payment_method}</div>
               </div>
               <div>
                 <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.3rem' }}>TOTAL</div>
-                <div style={{ fontFamily: 'var(--font-headline)', fontSize: '1.3rem', color: '#F1EDE6' }}>₹{Math.round(data.order?.total_amount || 0).toLocaleString('en-IN')}</div>
+                <div style={{ fontFamily: 'var(--font-headline)', fontSize: '1.3rem', color: '#F1EDE6' }}>₹{Math.round(order?.total_amount || 0).toLocaleString('en-IN')}</div>
               </div>
             </div>
 
@@ -80,19 +89,19 @@ export default function OrderConfirmation() {
             <div style={{ marginBottom: '1.5rem' }}>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.6rem' }}>SHIPPING TO</div>
               <p style={{ fontFamily: 'var(--font-body)', fontSize: '0.9rem', color: 'rgba(241,237,230,0.7)', lineHeight: 1.7 }}>
-                {data.order?.shipping_name}<br />
-                {data.order?.shipping_address}<br />
-                {data.order?.shipping_city} — {data.order?.shipping_pin}<br />
-                📞 {data.order?.shipping_phone}
+                {order?.shipping_name}<br />
+                {order?.shipping_address}<br />
+                {order?.shipping_city} — {order?.shipping_pin}<br />
+                📞 {order?.shipping_phone}
               </p>
             </div>
 
             {/* Order items */}
             <div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.65rem', color: '#D5222B', letterSpacing: '0.08em', marginBottom: '0.75rem' }}>
-                ORDER ITEMS ({data.items?.length})
+                ORDER ITEMS ({items.length})
               </div>
-              {data.items?.map(item => (
+              {items.map(item => (
                 <div key={item.id} style={{
                   display: 'flex', justifyContent: 'space-between', alignItems: 'center',
                   padding: '0.75rem 0', borderBottom: '1px solid rgba(241,237,230,0.06)',

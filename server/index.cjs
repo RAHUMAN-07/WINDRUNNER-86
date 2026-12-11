@@ -50,7 +50,13 @@ const rateLimit = (windowMs, max) => (req, res, next) => {
 function parseCookies(req) {
   return Object.fromEntries((req.headers.cookie || '').split(';').filter(Boolean).map(part => {
     const index = part.indexOf('=');
-    return [part.slice(0, index).trim(), decodeURIComponent(part.slice(index + 1).trim())];
+    if (index === -1) return [part.trim(), ''];
+    const rawValue = part.slice(index + 1).trim();
+    try {
+      return [part.slice(0, index).trim(), decodeURIComponent(rawValue)];
+    } catch {
+      return [part.slice(0, index).trim(), rawValue];
+    }
   }));
 }
 function appendCookie(res, value) {
@@ -143,8 +149,13 @@ async function sendAccountEmail(to, subject, text) {
     console.log(`[development email] ${to} | ${subject}\n${text}`);
     return true;
   }
-  await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text });
-  return true;
+  try {
+    await mailer.sendMail({ from: process.env.SMTP_FROM || process.env.SMTP_USER, to, subject, text });
+    return true;
+  } catch (err) {
+    console.warn(`Email delivery failed (${to}):`, err.message);
+    return false;
+  }
 }
 
 function createAccountToken(userId, type, days) {
@@ -302,9 +313,9 @@ app.patch('/api/admin/products/:id', authMiddleware, requireRole('admin'), (req,
 
 // ─── AUTH ────────────────────────────────────────────────────────────────────
 app.post('/api/auth/register', rateLimit(15 * 60 * 1000, 5), async (req, res) => {
-  const { name, email, password, phone, address } = req.body;
+  const { name, email, password, phone, address } = req.body || {};
   const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
-  if (typeof name !== 'string' || name.length < 1 || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || typeof password !== 'string' || password.length < 8 || password.length > 128) {
+  if (typeof name !== 'string' || name.trim().length < 1 || name.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail) || typeof password !== 'string' || password.length < 8 || password.length > 128) {
     return res.status(400).json({ error: 'Use a valid name, email, and password of at least 8 characters' });
   }
   const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(normalizedEmail);
@@ -323,8 +334,11 @@ app.post('/api/auth/register', rateLimit(15 * 60 * 1000, 5), async (req, res) =>
 });
 
 app.post('/api/auth/login', rateLimit(15 * 60 * 1000, 10), (req, res) => {
-  const { email, password } = req.body;
-  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(typeof email === 'string' ? email.trim().toLowerCase() : '');
+  const { email, password } = req.body || {};
+  if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    return res.status(400).json({ error: 'Email and password are required' });
+  }
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email.trim().toLowerCase());
   if (!user || !bcrypt.compareSync(password, user.password)) {
     return res.status(401).json({ error: 'Invalid email or password' });
   }
@@ -348,7 +362,7 @@ app.get('/api/auth/verify-email', rateLimit(15 * 60 * 1000, 30), (req, res) => {
 });
 
 app.post('/api/auth/password-reset/request', rateLimit(15 * 60 * 1000, 5), async (req, res) => {
-  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   const user = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email);
   if (user) {
     const token = createAccountToken(user.id, 'reset_password', 1);
@@ -359,7 +373,7 @@ app.post('/api/auth/password-reset/request', rateLimit(15 * 60 * 1000, 5), async
 });
 
 app.post('/api/auth/password-reset/complete', rateLimit(15 * 60 * 1000, 10), (req, res) => {
-  const { token, password } = req.body;
+  const { token, password } = req.body || {};
   if (typeof token !== 'string' || typeof password !== 'string' || password.length < 8 || password.length > 128) return res.status(400).json({ error: 'Invalid reset request. Password must be at least 8 characters.' });
   const stored = db.prepare(`SELECT * FROM account_tokens WHERE token_hash = ? AND type = 'reset_password' AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP`).get(hashToken(token));
   if (!stored) return res.status(400).json({ error: 'Reset link is invalid or expired' });
@@ -384,13 +398,16 @@ app.post('/api/auth/refresh', rateLimit(15 * 60 * 1000, 30), (req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/logout', authMiddleware, (req, res) => {
+app.post('/api/auth/logout', (req, res) => {
+  const token = getToken(req);
+  let userId = null;
+  try { if (token) userId = jwt.verify(token, SECRET, { issuer: 'windrunner-86', audience: 'windrunner-web' }).id; } catch {}
   const refreshToken = getRefreshToken(req);
   if (refreshToken) db.prepare('UPDATE refresh_tokens SET revoked_at = CURRENT_TIMESTAMP WHERE token_hash = ?').run(hashToken(refreshToken));
   clearCookie(res, authCookie);
-  clearCookie(res, refreshCookie);
+  appendCookie(res, `${refreshCookie}=; HttpOnly; Path=/api/auth; Max-Age=0; SameSite=Lax${isProduction ? '; Secure' : ''}`);
   clearCookie(res, csrfCookie);
-  audit(req, req.user.id, 'logout', 'user');
+  if (userId) audit(req, userId, 'logout', 'user');
   res.status(204).end();
 });
 
@@ -400,7 +417,7 @@ app.get('/api/auth/me', authMiddleware, (req, res) => {
 });
 
 app.patch('/api/auth/me', authMiddleware, (req, res) => {
-  const { name, phone, address } = req.body;
+  const { name, phone, address } = req.body || {};
   if (typeof name !== 'string' || name.trim().length < 1 || name.length > 100 || typeof phone !== 'string' || phone.length > 30 || typeof address !== 'string' || address.length > 500) return res.status(400).json({ error: 'Invalid profile details' });
   db.prepare('UPDATE users SET name = ?, phone = ?, address = ? WHERE id = ?').run(name.trim(), phone, address, req.user.id);
   audit(req, req.user.id, 'profile.update', 'user');
@@ -631,7 +648,7 @@ app.post('/api/orders', async (req, res) => {
 app.get('/api/orders', authMiddleware, (req, res) => {
   const orders = db.prepare(`
     SELECT o.*, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) as item_count
-    FROM orders WHERE user_id = ? ORDER BY created_at DESC
+    FROM orders o WHERE o.user_id = ? ORDER BY o.created_at DESC
   `).all(req.user.id);
   res.json(orders);
 });

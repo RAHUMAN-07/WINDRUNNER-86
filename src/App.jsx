@@ -29,6 +29,7 @@ function ProtectedRoutes() {
         <Route path="/orders" element={<Orders />} />
           <Route path="/account" element={<Account />} />
           <Route path="/admin" element={<Admin />} />
+          <Route path="*" element={<Home />} />
       </Routes>
     </CartProvider>
   );

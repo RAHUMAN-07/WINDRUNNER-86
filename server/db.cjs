@@ -339,7 +339,8 @@ console.log('✓ All 6 category jackets seeded at ₹1,500 with distinct categor
   `);
 
   const firstProduct = db.prepare('SELECT id FROM products LIMIT 1').get();
-  if (firstProduct) {
+  const reviewCount = db.prepare('SELECT COUNT(*) as count FROM reviews').get()?.count || 0;
+  if (firstProduct && reviewCount === 0) {
     const reviews = [
       ['Abdul R.', 5, "Bought it in L. The chevron alignment at the zipper is genuinely flawless — you can feel where the money went. Ripstop texture is exactly as described, not a cheap approximation."],
       ['Priya S.', 5, "Finally a running jacket where the hardware actually works with cold hands. The two-way zip is worth the price alone."],
